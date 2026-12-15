@@ -322,19 +322,24 @@ const { showVersionToggle = false } = Astro.props;
 
 	const closeMenu = (restoreFocus = false) => {
 		if (!menuToggle || !menu) return;
+		const wasOpen = isMenuOpen;
 		isMenuOpen = false;
 		syncMenuVisibility();
+		if (wasOpen) menu.dispatchEvent(new Event('navbar-menu-closed'));
 		if (restoreFocus && !desktopMenu.matches) menuToggle.focus();
 	};
 
 	menuToggle?.addEventListener('click', () => {
-		if (!isMenuOpen && !desktopMenu.matches) menuScrollPosition = window.scrollY;
-		isMenuOpen = !isMenuOpen;
+		if (isMenuOpen) {
+			closeMenu();
+			return;
+		}
+		if (!desktopMenu.matches) menuScrollPosition = window.scrollY;
+		isMenuOpen = true;
 		syncMenuVisibility();
 	});
 	desktopMenu.addEventListener('change', () => {
-		isMenuOpen = false;
-		syncMenuVisibility();
+		closeMenu();
 	});
 	syncMenuVisibility();
 

@@ -131,6 +131,7 @@
 		let engineThinking = false;
 		let pendingEngineMove: number | undefined;
 		const gameButton = document.querySelector<HTMLElement>('.navbar-game-link');
+		const mobileMenu = document.querySelector<HTMLElement>('#navbar-menu');
 		const mobileNavActions = document.querySelector<HTMLElement>('#navbar-menu .nav-actions');
 		const playPanel = playMode.querySelector<HTMLElement>('.play-mode__panel');
 		const desktopGameLayout = window.matchMedia('(min-width: 1280px)');
@@ -350,6 +351,11 @@
 			gameButton?.setAttribute('aria-pressed', 'false');
 			document.body.style.overflow = '';
 		};
+
+		mobileMenu?.addEventListener('navbar-menu-closed', closeGame);
+		desktopGameLayout.addEventListener('change', () => {
+			if (!desktopGameLayout.matches && !playMode.hidden) closeGame();
+		});
 
 		gameButton?.addEventListener('click', () => {
 			if (playMode.hidden) openGame();
