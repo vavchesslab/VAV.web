@@ -2406,6 +2406,7 @@ const {
   let currentControls = null;
   let activeModelMode = 'piece';
   const modelCache = new Map();
+  let modelLoadId = 0;
   let mainViewerRenderingPaused = false;
 
   // Final 3D Scene variables
@@ -3264,6 +3265,7 @@ const {
   const loadModel = (modelUrl) => {
     if (!mount) return;
 
+    const loadId = ++modelLoadId;
     activeModelMode = modelUrl.includes('tablero') ? 'board' : 'piece';
     if (modelName) {
       modelName.textContent = modelUrl.includes('rey_regular.glb')
@@ -3310,6 +3312,7 @@ const {
       (gltf) => {
         const rawScene = gltf.scene;
         modelCache.set(modelUrl, rawScene);
+        if (loadId !== modelLoadId) return;
 
         const object = prepareModelObject(cloneModelWithMaterials(rawScene), isBoard);
         modelRoot = object;
@@ -3321,7 +3324,7 @@ const {
       undefined,
       (error) => {
         console.error('No se pudo cargar el modelo 3D:', error);
-        if (fallback) {
+        if (loadId === modelLoadId && fallback) {
           fallback.textContent = 'No se pudo cargar el modelo';
         }
       }
