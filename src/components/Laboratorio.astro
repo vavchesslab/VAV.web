@@ -249,8 +249,12 @@ const {
           </div>
         </div>
         <div id="final-model-container" class="final-model-container">
-          <div class="final-model-fallback">Cargando resultado final...</div>
-          <div class="final-model-views" aria-label="Perspectivas del resultado final">
+          <div class="final-model-fallback">
+            <div class="final-model-loading-logo" aria-hidden="true"></div>
+            <p class="final-model-loading-message" role="status">Cargando resultado final...</p>
+            <button type="button" class="final-model-retry" hidden>Reintentar</button>
+          </div>
+          <div class="final-model-views" aria-label="Perspectivas del resultado final" inert>
             <figure class="final-model-view final-model-view--main" data-view="principal" tabindex="0" role="button" aria-label="Ampliar vista principal">
               <div class="final-model-canvas"></div>
               <figcaption>Vista principal</figcaption>
@@ -901,16 +905,43 @@ const {
   .final-model-fallback {
     position: absolute;
     inset: 0;
+    z-index: 2;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 1rem;
     text-align: center;
     padding: 1.5rem;
+    background: #121918;
     color: rgba(255, 255, 255, 0.7);
     letter-spacing: 0.06em;
     font-size: 0.75rem;
     text-transform: uppercase;
     line-height: 1.5;
+  }
+
+  .final-model-fallback[hidden] {
+    display: none;
+  }
+
+  .final-model-loading-logo {
+    width: min(70%, 15rem);
+    aspect-ratio: 1000 / 532;
+  }
+
+  .final-model-loading-message {
+    margin: 0;
+  }
+
+  .final-model-retry {
+    padding: 0.6rem 1rem;
+    border: 1px solid var(--gold-base);
+    border-radius: 999px;
+    background: transparent;
+    color: #fff;
+    font: inherit;
+    cursor: pointer;
   }
 
   .final-hint {
@@ -2130,6 +2161,11 @@ const {
   const pieceTeamButtons = document.querySelectorAll('.piece-team-btn');
   const pieceTeamControls = document.querySelector('.piece-team-controls');
   const finalContainer = document.querySelector('#final-model-container');
+  const finalFallback = finalContainer?.querySelector<HTMLElement>('.final-model-fallback');
+  const finalLoadingLogo = finalContainer?.querySelector<HTMLElement>('.final-model-loading-logo');
+  const finalLoadingMessage = finalContainer?.querySelector<HTMLElement>('.final-model-loading-message');
+  const finalRetryButton = finalContainer?.querySelector<HTMLButtonElement>('.final-model-retry');
+  const finalViewsContainer = finalContainer?.querySelector<HTMLElement>('.final-model-views');
   const finalViews = document.querySelectorAll<HTMLElement>('.final-model-view');
   const finalLightbox = document.querySelector<HTMLElement>('#final-model-lightbox');
   const finalLightboxImage = document.querySelector<HTMLImageElement>('#final-model-lightbox-image');
@@ -2417,6 +2453,49 @@ const {
   let finalResizeObserver = null;
   let finalResultDirty = false;
   let finalModelLoadPending = false;
+  let finalLoadingAnimation = null;
+  let finalLoadingAnimationPromise = null;
+  let finalLoadingActive = false;
+
+  const showFinalLoading = () => {
+    if (!finalFallback || !finalLoadingLogo || !finalLoadingMessage || !finalRetryButton) return;
+    finalLoadingActive = true;
+    finalFallback.hidden = false;
+    finalLoadingLogo.hidden = false;
+    finalLoadingMessage.textContent = 'Cargando resultado final...';
+    finalRetryButton.hidden = true;
+    finalContainer?.setAttribute('aria-busy', 'true');
+    finalViewsContainer?.setAttribute('inert', '');
+
+    if (!finalLoadingAnimationPromise) {
+      finalLoadingAnimationPromise = lottiePromise.then(({ default: lottie }) => {
+        finalLoadingAnimation = lottie.loadAnimation({
+          container: finalLoadingLogo,
+          renderer: 'svg',
+          loop: true,
+          autoplay: false,
+          path: '/vav_bk.json'
+        });
+        finalLoadingAnimation.addEventListener('data_failed', () => {
+          console.error('No se pudo cargar la animación del logo VAV.');
+        });
+        return finalLoadingAnimation;
+      }).catch((error) => {
+        console.error('No se pudo iniciar la animación del logo VAV:', error);
+        return null;
+      });
+    }
+
+    finalLoadingAnimationPromise.then((animation) => {
+      if (finalLoadingActive) animation?.play();
+    });
+  };
+
+  const finishFinalLoading = () => {
+    finalLoadingActive = false;
+    finalLoadingAnimation?.stop();
+    finalContainer?.removeAttribute('aria-busy');
+  };
 
   const markFinalResultDirty = () => {
     finalResultDirty = true;
@@ -2659,18 +2738,28 @@ const {
   const ensureFinalScene = () => {
     if (!finalContainer) return;
     if (finalScene) {
+      let allViewsRendered = finalRenderers.length > 0;
       finalRenderers.forEach(({ renderer, camera, element }) => {
         const width = element.clientWidth;
         const height = element.clientHeight;
-        if (width === 0 || height === 0) return;
+        if (width === 0 || height === 0) {
+          allViewsRendered = false;
+          return;
+        }
         renderer.setSize(width, height, false);
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
         renderer.render(finalScene, camera);
       });
+      if (finalModelRoot && allViewsRendered) {
+        finishFinalLoading();
+        if (finalFallback) finalFallback.hidden = true;
+        finalViewsContainer?.removeAttribute('inert');
+      }
       return;
     }
 
+    showFinalLoading();
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x060f12);
     finalScene = scene;
@@ -2716,7 +2805,6 @@ const {
     finalResizeObserver = new ResizeObserver(() => ensureFinalScene());
     finalResizeObserver.observe(finalContainer);
 
-    const fallback = finalContainer.querySelector('.final-model-fallback');
     const loader = new GLTFLoader();
     finalModelLoadPending = true;
 
@@ -2746,7 +2834,6 @@ const {
         finalModelRoot.updateMatrixWorld(true);
         applyFinalModelColors(finalModelRoot);
 
-        if (fallback) fallback.remove();
         finalModelLoadPending = false;
         finalResultDirty = false;
         if (reloadButton) {
@@ -2766,9 +2853,10 @@ const {
           reloadButton.disabled = false;
           reloadButton.removeAttribute('aria-busy');
         }
-        if (fallback) {
-          fallback.innerHTML = 'Coloca <strong>ResultadoFinal_Regular.glb</strong> en la carpeta <code>public/</code> para visualizar el tablero completo aquí.';
-        }
+        finishFinalLoading();
+        if (finalLoadingLogo) finalLoadingLogo.hidden = true;
+        if (finalLoadingMessage) finalLoadingMessage.textContent = 'No se pudo cargar el resultado final. Inténtalo de nuevo.';
+        if (finalRetryButton) finalRetryButton.hidden = false;
       }
     );
   };
@@ -2776,6 +2864,7 @@ const {
   const reloadFinalScene = () => {
     if (!finalContainer) return;
 
+    showFinalLoading();
     finalResizeObserver?.disconnect();
     finalResizeObserver = null;
 
@@ -2799,15 +2888,11 @@ const {
 
     const views = finalContainer.querySelectorAll('.final-model-view');
     views.forEach((view) => view.querySelector('.final-model-canvas')?.replaceChildren());
-    if (!finalContainer.querySelector('.final-model-fallback')) {
-      const fallback = document.createElement('div');
-      fallback.className = 'final-model-fallback';
-      fallback.textContent = 'Cargando resultado final...';
-      finalContainer.prepend(fallback);
-    }
 
     ensureFinalScene();
   };
+
+  finalRetryButton?.addEventListener('click', reloadFinalScene);
 
   reloadButton?.addEventListener('click', () => {
     reloadButton.disabled = true;
@@ -3057,6 +3142,7 @@ const {
     continueButton.setAttribute('aria-expanded', 'true');
     backButtons.forEach((button) => button.setAttribute('aria-hidden', 'false'));
     editor?.setAttribute('aria-hidden', 'false');
+    if (!finalScene || (finalResultDirty && !finalModelLoadPending)) showFinalLoading();
 
     setTimeout(() => {
       if (finalResultDirty && !finalModelLoadPending) {
